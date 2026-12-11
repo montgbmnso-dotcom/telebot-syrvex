@@ -1513,6 +1513,7 @@
   "tsaadm_setup_invalid_addr": "❌ Invalid address — 1 to 128 characters",
   "tsaadm_setup_invalid_code": "❌ Invalid code — 4 to 16 digits/English characters",
   "tsaadm_setup_invalid_gsm": "❌ Invalid number — correct format: 09XXXXXXXX (10 digits starting 09)",
+  "tsaadm_setup_invalid_gsm_syr": "❌ Valid Syrian format, but not a Syriatel-network number — Syriatel Cash accounts live on Syriatel numbers only (096 / 097 / 098 / 099)",
   "tsaadm_setup_moved_toast": "Syriatel Cash management moved to the accounts screen — add the first account as «number • code».",
   "tsaadm_setup_next_master": "💡 Setup complete — turn auto payments ON now via the 🤖 button on the main panel",
   "tsaadm_setup_probe_fail": "⚠️ Saved, but account verification with TSA failed ({reason}) — make sure the account is actually linked in your TSA dashboard, then try 🔄 refresh balances",
@@ -1573,11 +1574,11 @@
   "wallet_fsm_cancelled": "✖️ The ongoing operation was cancelled.",
   "wallet_invalid_amount": "⚠️ Please enter a valid amount (e.g., 10.50).",
   "wallet_local_amount": "💱 Amount in local currency: <b>{local_amount:.2f} SYP</b>",
-  "wallet_manual_notice": "ℹ️ <b>Automatic top-up is currently unavailable for this method</b> — your deposit will be approved manually via receipt photo.",
   "wallet_max_deposit": "⚠️ Maximum deposit is {max_deposit}$.",
   "wallet_method": "💳 Method: <b>{method_name}</b>",
   "wallet_method_details_label": "📝 <b>Payment Method Details:</b>",
   "wallet_method_legend": "Buttons with a ⚡ badge = instant automatic payment (under a minute) · no badge = admin approval with receipt photo",
+  "wallet_method_unavailable": "⛔ This method is temporarily unavailable — please choose another one from the list.",
   "wallet_methods_group_auto": "<b>⚡ Instant automatic</b>",
   "wallet_methods_group_manual": "<b>🧾 Manual (admin approval)</b>",
   "wallet_min_deposit": "⚠️ Minimum deposit is {min_deposit}$.",
@@ -1611,5 +1612,9 @@
   "yes": "Yes",
   "tsaadm_acc_codes_now_one": "👁 Customers will now see a single code.",
   "tsaadm_acc_codes_now_two": "👁 Customers will now see two codes — each code on its own number.",
-  "tsaadm_acc_codes_now_multi": "👁 Customers will now see <b>{count}</b> codes — each code on its own number."
+  "tsaadm_acc_codes_now_multi": "👁 Customers will now see <b>{count}</b> codes — each code on its own number.",
+  "tsaadm_acc_not_linked": "❌ This number is not linked to the payment gateway (TSA) — it cannot be accepted.\nLink the account in the TSA panel (linked accounts page) first, then add it again. Nothing was saved.",
+  "tsaadm_acc_code_mismatch": "❌ The sent code does not match this account's code at the provider — the correct code for this number is {code}.\nSend it again with the correct code. Nothing was saved.",
+  "tsaadm_acc_verified": "✅ Account verified with the provider (linked, code matches).",
+  "tsaadm_acc_unverified": "⚠️ Live verification with the provider failed ({reason}) — saved locally; verify it manually (🔄 balances sync or 🩺 connection check) once the gateway is back."
 }

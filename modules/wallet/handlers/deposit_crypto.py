@@ -77,11 +77,11 @@ async def show_crypto_networks(method, callback: CallbackQuery,
         return
     networks = await _active_networks()
     if not networks:
-        # حارس مزدوج (القدرة فارغة): لا رحلة — يدوي (fail-closed D-10)
-        logger.warning("TXID: show_crypto_networks بقدرة فارغة — توجيه يدوي")
-        from modules.wallet.handlers.wallet import render_manual_journey
-        return await render_manual_journey(
-            callback, state, user, method, notice=True)
+        # حارس مزدوج (القدرة فارغة): لا رحلة — غير متاحة (V23.4: قرار
+        # «لا خلط تلقائي/يدوي» — كان هبوطاً يدوياً بإشعار fail-closed D-10)
+        logger.warning("TXID: show_crypto_networks بقدرة فارغة — غير متاحة")
+        from modules.wallet.handlers.wallet import render_method_unavailable
+        return await render_method_unavailable(callback, state, user)
     kb = InlineKeyboardBuilder()
     for net in networks:
         kb.row(InlineKeyboardButton(

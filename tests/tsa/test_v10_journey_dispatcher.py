@@ -341,7 +341,11 @@ async def test_g6_proof_step_text_gets_hint(rig):
 
 # ── G7: سيريتيل بلا كود عرض → يدوي بإشعار صريح (لا وعد ⚡ كاذب) ────────────
 
-async def test_g7_unready_coded_method_falls_back_manual_with_notice(rig):
+async def test_g7_unready_coded_method_unavailable_not_manual(rig):
+    """[V23.4 — تحديث التوقع بإسناد قرار المالك 2026-12-11 «لا خلط التحويل
+    التلقائي باليدوي نهائياً»، لا تمرير فشل]: طريقة ذات كود غير جاهزة →
+    تنبيه «غير متاحة مؤقتاً» + إعادة قائمة الطرق التي تخفيها — لم تعد
+    تسقط رحلة يدوية بإشعار (كانت تطلب المبلغ والإيصال بلا تعليمات تحويل)."""
     from services.settings_service import SettingsService
     async def no_code(key, default=None):
         if key == "tsa_syriatel_cash_code":
@@ -359,8 +363,12 @@ async def test_g7_unready_coded_method_falls_back_manual_with_notice(rig):
     await press(rig, "wallet:deposit", 1)
     await press(rig, "dep_method:2", 2)
     texts = rig.bot.texts()
-    assert any("الشحن التلقائي غير متاح حالياً" in t for t in texts), (
-        f"إشعار التحويل اليدوي الصريح غائب: {texts}")
+    assert any("غير متاحة مؤقتاً" in t for t in texts), (
+        f"تنبيه «غير متاحة» (wallet_method_unavailable) غائب: {texts}")
+    assert not any("الشحن التلقائي غير متاح حالياً" in t for t in texts), (
+        f"إشعار المسار اليدوي المتقاعد ظهر: {texts}")
+    assert not any("المبلغ" in t for t in texts), (
+        f"شاشة مبلغ المسار اليدوي ظهرت لطريقة تلقائية معطّلة: {texts}")
     assert not any("00293687" in t for t in texts), texts
 
 

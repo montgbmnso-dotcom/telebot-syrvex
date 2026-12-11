@@ -37,6 +37,8 @@ from modules.admin.handlers.admin_pay_common import (
     TsaSetupState,
     _is_manage_store,
     _lang_of,
+    classify_gsm,
+    enforce_account_live,
 )
 
 router = Router()
@@ -86,8 +88,16 @@ async def _save_account_pair(message: Message, state: FSMContext, user,
     * gsm = الرئيسي (أو force_primary من تحرير «استبدال كامل») → تحديث
       كوده ورقمه وسقفه (لا صف مكرر في الإضافيين).
     * غير ذلك → القائمة الإضافية كما كانت: رقم موجود يُحدَّث، جديد يُضاف.
+    [V23.4 — بلاغ المالك 2026-12-11 «يمكن إضافة أرقام بلا حساب سيريتيل
+    كاش فعلي»]: التحقق الحي (enforce_account_live) **قبل** أي كتابة وقبل
+    مسح الحالة — غير مرتبط لدى المزوّد → رفض صريح بلا كتابة؛ متعذر →
+    حفظ بتحذير مصنّف؛ مطابق → سطر «تم التحقق» يُدمج برسالة التأكيد.
+    الرفض يُبقي الحالة قائمة فيعيد المشغّل الإرسال مباشرة.
     """
     from database.manager import db_manager
+    ok, verify_note = await enforce_account_live(message, lang, gsm, code)
+    if not ok:
+        return
     await state.clear()
     primary_gsm = await settings_service.get_tsa_syriatel_gsm()
     primary_code = await settings_service.get_tsa_syriatel_cash_code()
@@ -174,8 +184,11 @@ async def _save_account_pair(message: Message, state: FSMContext, user,
     else:
         codes_note = get_text("tsaadm_acc_codes_now_multi",
                               lang, count=visible)
+    # [V23.4] سطر نتيجة التحقق الحي يُدمج بالتأكيد نفسه — التأكيد الواحد
+    # يقول ما حُفظ وما رآه المزوّد (verified/unverified) معاً.
     await message.answer(
-        get_text(saved_key, lang, code=esc(code)) + "\n\n" + codes_note,
+        get_text(saved_key, lang, code=esc(code)) + "\n\n" + codes_note
+        + verify_note,
         parse_mode="HTML")
     from modules.admin.handlers.admin_pay_accounts import _ops_screen_payload
     text, markup = await _ops_screen_payload(lang)
@@ -224,13 +237,25 @@ async def tsa_accounts_gsm_save(message: Message, state: FSMContext, user):
         if cap < 0:
             await message.answer(get_text("tsaadm_acc_cap_invalid", lang))
             return
-    if len(parts) in (2, 3) and _ACC_GSM_RE.match(parts[0]) \
-            and _ACC_CODE_RE.match(parts[1]):
+    # [V23.4] الرقم صيغة سورية (09XXXXXXXX) → بوابة بادئة سيريتيل المشتركة
+    # (classify_gsm: 096→099 حصراً — رسالة البادئة تعلّم المشغّل سبب الرفض،
+    # لا الرسالة العامة «الصيغة غير صالحة» لرقم صحيح البنية على شبكة MTN).
+    if len(parts) in (2, 3) and _ACC_GSM_RE.match(parts[0]):
+        valid, err_key = classify_gsm(parts[0])
+        if not valid:
+            await message.answer(get_text(err_key, lang))
+            return
+        if not _ACC_CODE_RE.match(parts[1]):
+            await message.answer(get_text("tsaadm_setup_invalid_code", lang))
+            return
         await _save_account_pair(message, state, user, lang,
                                  parts[0], parts[1], cap)
         return
-    if len(parts) == 1 and _ACC_GSM_RE.match(parts[0]):
-        pass  # رقم فقط → الخطوتان القائمتان كما هما
+    if len(parts) == 1:
+        valid, err_key = classify_gsm(parts[0])
+        if not valid:
+            await message.answer(get_text(err_key, lang))
+            return
     else:
         await message.answer(get_text("tsaadm_setup_invalid_gsm", lang))
         return

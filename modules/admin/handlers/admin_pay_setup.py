@@ -245,8 +245,13 @@ async def tsa_setup_save(message: Message, state: FSMContext, user):
             return
         kv_key, value = "tsa_sham_address", raw
     else:
-        if not _SYR_GSM_RE.match(raw):
-            await message.answer(get_text("tsaadm_setup_invalid_gsm", lang))
+        # [V23.4] بوابة بادئة سيريتيل المشتركة — هذا الباب ما زال يفتحه زر
+        # «➕ إضافة كوجهة» في شاشة المزامنة (dest_sync_add) فلا يقل فحصاً
+        # عن باب اللوحة الموحّدة (096→099 حصراً).
+        from modules.admin.handlers.admin_pay_common import classify_gsm
+        valid, err_key = classify_gsm(raw)
+        if not valid:
+            await message.answer(get_text(err_key, lang))
             return
         kv_key, value = "tsa_syriatel_gsm", raw
 
@@ -309,6 +314,14 @@ async def tsa_setup_code_save(message: Message, state: FSMContext, user):
     if not _TSA_CODE_RE.match(raw):
         await message.answer(get_text("tsaadm_setup_invalid_code", lang))
         return
+    # [V23.4 — نفس بوابة التحقق الحي في كل الأبواب]: إكمال الثنائي رقم+كود من
+    # مسار الضبط يتحقق لدى المزوّد قبل الحفظ (الرقم خُزّن في الخطوة السابقة
+    # — الرفض يُبقي الكود القديم والخطوة قائمة لإعادة المحاولة).
+    from modules.admin.handlers.admin_pay_common import enforce_account_live
+    pair_gsm = str(await settings_service.get_tsa_syriatel_gsm() or "")
+    ok, verify_note = await enforce_account_live(message, lang, pair_gsm, raw)
+    if not ok:
+        return
     await state.clear()
     await settings_service.set_setting(
         "tsa_syriatel_cash_code", raw, admin_id=user.telegram_id)
@@ -331,7 +344,7 @@ async def tsa_setup_code_save(message: Message, state: FSMContext, user):
             "tsaadm_setup_probe_fail", lang, reason=esc(str(exc)[:120]))
 
     await message.answer(
-        get_text("tsaadm_setup_code_saved", lang) + probe_note,
+        get_text("tsaadm_setup_code_saved", lang) + verify_note + probe_note,
         parse_mode="HTML")
     if not await settings_service.is_tsa_auto_deposit_enabled():
         await message.answer(get_text("tsaadm_setup_next_master", lang))

@@ -150,8 +150,13 @@ async def test_v8_4_show_auto_intro_shows_code_not_number(monkeypatch):
     assert "wallet:deposit" in cbs and "wallet:main" in cbs
 
 
-async def test_v8_5_show_auto_intro_race_falls_back_manual(monkeypatch):
-    """فراغ الكود لحظة العرض (سباق مع اللوحة) → مسار يدوي بإشعار صريح."""
+async def test_v8_5_show_auto_intro_race_unavailable(monkeypatch):
+    """فراغ الكود لحظة العرض (سباق مع اللوحة) → «غير متاحة» + إعادة قائمة
+    الطرق التي تخفي الطريقة نفسها.
+
+    [V23.4 — تحديث التوقع بإسناد قرار المالك 2026-12-11 «لا خلط التحويل
+    التلقائي باليدوي نهائياً»، لا تمرير فشل]: كان السباق يسقط المسار اليدوي
+    بإشعار (wallet_manual_notice) بلا أي تعليمات تحويل — رحلة معطوبة.]"""
     from modules.wallet.handlers import deposit_auto
     await set_kv(monkeypatch, {"tsa_syriatel_gsm": "0992601782"})
     cb = FakeCb("depmethod:5")
@@ -161,11 +166,27 @@ async def test_v8_5_show_auto_intro_race_falls_back_manual(monkeypatch):
         id, name, code = 5, "سيريتيل كاش", "syriatel_cash"
         description_ar = description_en = ""
 
+    # إعادة القائمة تحتاج جلب الطرق — الطريقة اليدوية وحدها (سيريتيل غير
+    # جاهزة: رقم بلا كود) — النتيجة: الطريقة تلقائية غير جاهزة تُخفى.
+    from modules.wallet.handlers import wallet as wallet_mod
+
+    async def _manuals(only_active=True):
+        return [_M(6, "حوالة يدوية", None)]
+
+    monkeypatch.setattr(wallet_mod.payment_service, "get_all_payment_methods",
+                        staticmethod(_manuals))
     await deposit_auto.show_auto_intro("tsa_syriatel", Method(), cb, st,
                                        make_customer())
+    # تنبيه «غير متاحة» (wallet_method_unavailable) + إعادة قائمة الطرق
+    assert cb.answered and "غير متاح" in cb.answered[0]
     text = cb.message.edit_text.await_args.args[0]
-    assert "غير متاح" in text                  # wallet_manual_notice
-    assert "0992601782" not in text            # ولا حتى في اليدوي
+    assert "المبلغ" not in text                # لا شاشة مبلغ يدوية بعد اليوم
+    assert "اختر طريقة" in text                # قائمة الطرق المعاد رسمها
+    kb = cb.message.edit_text.await_args.kwargs["reply_markup"]
+    texts = [b.text for row in kb.inline_keyboard for b in row]
+    assert texts == ["حوالة يدوية", "رجوع"] or "حوالة يدوية" in texts
+    assert not any("سيريتيل" in t for t in texts)   # الطريقة غير الجاهزة مخفية
+    assert "0992601782" not in text           # ولا الرقم في أي مكان
 
 
 # ── 3: بلاغ «الحد الأقصى 10000$» عند إدخال رقم العملية ─────────────────────
@@ -243,21 +264,37 @@ async def test_v8_9_manual_step3_proof_message_has_hint_and_kb(monkeypatch):
 
 # ── 5: فصل المسارات: إشعار اليدوي + دليل الشارة ───────────────────────────
 
-async def test_v8_10_deposit_step2_manual_notice_for_unready_coded(monkeypatch):
-    """طريقة ذات كود لكن غير جاهزة (بلا كود عرض) → إشعار يدوي صريح (F-5)."""
+async def test_v8_10_deposit_step2_unready_coded_unavailable(monkeypatch):
+    """طريقة ذات كود لكن غير جاهزة (بلا كود عرض) → «غير متاحة» + إعادة
+    القائمة (لا هبوطاً يدوياً).
+
+    [V23.4 — تحديث التوقع بإسناد قرار المالك «لا خلط التلقائي باليدوي
+    نهائياً»]: كانت تفتح المسار اليدوي بإشعار — بلا تعليمات تحويل.]"""
     from modules.wallet.handlers import wallet as wallet_mod
     from utils.callback_factories import DepositMethodCallback
     await set_kv(monkeypatch, {
         "tsa_auto_deposit_enabled": "true", "tsa_syriatel_enabled": "true",
-        "tsa_syriatel_gsm": "0992601782"})  # رقم بلا كود → يدوي
+        "tsa_syriatel_gsm": "0992601782"})  # رقم بلا كود → غير جاهزة
     monkeypatch.setattr(wallet_mod.payment_service, "get_payment_method_by_id",
                         staticmethod(_fake_method))
+
+    async def _manuals(only_active=True):
+        return [_M(5, "سيريتيل كاش", "syriatel_cash"), _M(6, "حوالة يدوية", None)]
+
+    monkeypatch.setattr(wallet_mod.payment_service, "get_all_payment_methods",
+                        staticmethod(_manuals))
     cb = FakeCb("dep_method:5")
     await wallet_mod.deposit_step2(
         cb, DepositMethodCallback(method_id=5), FakeState(), make_customer())
+    # تنبيه «غير متاحة مؤقتاً» + إعادة قائمة الطرق بلا سيريتيل (مخفية)
+    assert cb.answered and "غير متاح" in cb.answered[0]
     text = cb.message.edit_text.await_args.args[0]
-    assert "غير متاح" in text                  # wallet_manual_notice
-    assert "المبلغ" in text                   # ثم خطوة المبلغ كما هي
+    assert "المبلغ" not in text                # لا شاشة مبلغ يدوية بعد اليوم
+    assert "اختر طريقة" in text                # القائمة المُعاد رسمها
+    kb = cb.message.edit_text.await_args.kwargs["reply_markup"]
+    texts = [b.text for row in kb.inline_keyboard for b in row]
+    assert "حوالة يدوية" in texts
+    assert not any("سيريتيل" in t for t in texts)   # غير الجاهزة مخفية
 
 
 async def test_v8_11_deposit_step1_shows_legend(monkeypatch):
@@ -515,7 +552,10 @@ def test_v8_20_i18n_keys_present():
     # [V23-HUB] tsaadm_provider_code_line وbtn_tsa_accounts حُذفا مع تقاعد
     # شاشة مزوّد سيريتيل (اللوحة الموحّدة تعرض الكود والحسابات) — انحراف
     # موثَّق في STATE.md بند V23، لا تمرير فشل صامت.
-    for key in ("tsa_dep_amount_first", "wallet_manual_notice",
+    # [V23.4] wallet_manual_notice تقاعد مع قرار «لا خلط التلقائي باليدوي»
+    # (صفر مستدعين) — وحل محله wallet_method_unavailable للتنبيه الصريح.
+    for key in ("tsa_dep_amount_first",
+                "wallet_method_unavailable",
                 "wallet_method_legend", "wallet_proof_text_hint",
                 "btn_dep_change_amount", "btn_dep_change_method",
                 "tsaadm_accounts_saved_primary",
@@ -523,3 +563,6 @@ def test_v8_20_i18n_keys_present():
                 "tsaadm_setup_code_prompt", "tsaadm_accounts_title",
                 "btn_tsa_acc_add", "btn_tsa_acc_del"):
         assert key in ar and key in en, f"{key} مفقود في إحدى اللغتين"
+    # المفتاح المتقاعد حُذف فعلاً من اللغتين (لا يتيمة نصية)
+    assert "wallet_manual_notice" not in ar
+    assert "wallet_manual_notice" not in en

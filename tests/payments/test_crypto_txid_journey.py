@@ -199,9 +199,10 @@ def test_d5_no_crypto_button_in_deposit_methods_ui():
         assert "TSA_CRYPTO_NETWORKS" not in src, rel
 
 
-async def test_d5_dispatch_usdt_goes_manual_on_tsa(monkeypatch):
-    """deposit_step2 بكود usdt على TSA (قدرة فارغة) → المسار اليدوي — نفس
-    سلوك V16 حين كان الكريبتو معطلاً (بوابة الانحدار 11)."""
+async def test_d5_dispatch_usdt_unavailable_on_tsa(monkeypatch):
+    """deposit_step2 بكود usdt على TSA (قدرة فارغة) → «غير متاحة» + إعادة
+    قائمة الطرق — قرار V23.4 «لا خلط التلقائي باليدوي» (كان يدوياً بإشعار
+    — بوابة الانحدار 11 القديمة تقاعدت بإسناد قرار المالك 2026-12-11)."""
     from tests.tsa.conftest import patch_settings_store
     patch_settings_store(monkeypatch, {})
     from unittest.mock import AsyncMock, MagicMock
@@ -217,6 +218,14 @@ async def test_d5_dispatch_usdt_goes_manual_on_tsa(monkeypatch):
     monkeypatch.setattr(
         ps_mod.payment_service, "get_payment_method_by_id",
         AsyncMock(return_value=method))
+    # قائمة الطرق المعاد رسمها: اليدوية الصرفة وحدها (usdt بلا شبكات → مخفية)
+    async def _manuals(only_active=True):
+        m = MagicMock()
+        m.id, m.name, m.code = 6, "حوالة يدوية", None
+        return [m]
+    monkeypatch.setattr(
+        ps_mod.payment_service, "get_all_payment_methods",
+        AsyncMock(side_effect=_manuals))
 
     cb = MagicMock()
     cb.data = "dep_method:1"
@@ -232,15 +241,24 @@ async def test_d5_dispatch_usdt_goes_manual_on_tsa(monkeypatch):
 
     called = {}
 
-    async def fake_manual(callback, state, user, method, notice=False):
-        called["notice"] = notice
+    async def fake_unavailable(callback, state, user):
+        called["unavailable"] = True
         return None
 
+    async def fake_manual(callback, state, user, method):
+        called["manual"] = True
+        return None
+
+    monkeypatch.setattr(wallet_mod, "render_method_unavailable",
+                        fake_unavailable)
     monkeypatch.setattr(wallet_mod, "render_manual_journey", fake_manual)
     cd = DepositMethodCallback(method_id=1)
     user = await _make_user(716)
     await wallet_mod.deposit_step2(cb, cd, state, user)
-    assert "notice" in called, "usdt على TSA يجب أن يذهب يدوياً (د-5)"
+    # usdt على TSA (قدرة فارغة) → غير متاحة (V23.4) — لا مساراً يدوياً
+    assert "unavailable" in called, \
+        "usdt على TSA يجب أن يجيب «غير متاحة» (V23.4 — لا خلط)"
+    assert "manual" not in called, "لا هبوطاً يدوياً لطريقة تلقائية معطّلة"
 
 
 # ── د-4: المحرك محايد المزوّد (parametrize: TSA + فيك) ─────────────────────

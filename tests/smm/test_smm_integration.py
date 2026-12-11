@@ -439,8 +439,13 @@ class TestSmmLocaleKeys:
         # [V23.2 — تأكيد الرؤية 2026-12-11 «أكثر من رقم لكل واحد كوده ويظهر
         # أكثر من كود للزبون»]: +3 (tsaadm_acc_codes_now_one/two/multi —
         # سطر «الزبائن سيرون الآن N أكواد» بعد كل إضافة ناجحة) → 1613.
-        assert len(ar) == 1613 == len(en), \
-            f"parity must be 1613=1613 after V23.2 (got {len(ar)}={len(en)})"
+        # [V23.4 — التحقق الحي + فصل التلقائي/اليدوي 2026-12-11]: +6
+        # (tsaadm_acc_not_linked/code_mismatch/verified/unverified ·
+        # tsaadm_setup_invalid_gsm_syr · wallet_method_unavailable)
+        # − 1 (wallet_manual_notice — تقاعد مع قرار «لا خلط»: صفر مستدعين
+        # يمرّرانه بعد اليوم) → 1618.
+        assert len(ar) == 1618 == len(en), \
+            f"parity must be 1618=1618 after V23.4 (got {len(ar)}={len(en)})"
 
     def test_literal_values_spot_check(self):
         """عينة القيم الحرفية الملزمة — [HOTFIX-3] سعر النتيجة صار سعر البيع

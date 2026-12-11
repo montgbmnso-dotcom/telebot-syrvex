@@ -51,8 +51,9 @@ async def show_auto_intro(provider: str, method, callback: CallbackQuery,
     المؤهلة معاً** (الرقم الحقيقي 09XXXXXXXX لا يصل الزبون أبداً — عقد
     الخصوصية D-17 محفوظ) والزبون يحوّل إلى أيٍّ منها؛ التحقق المروح يحدد
     الحساب القابض. حساب واحد → افتتاحية الكود الواحد كما كانت (بلا ضجيج).
-    إن فرغت الجهة لحظة العرض (سباق مع لوحة الأدمن) → مسار يدوي صريح
-    (نفس F-5) — لا وعد ⚡ كاذب.
+    إن فرغت الجهة لحظة العرض (سباق مع لوحة الأدمن) → «غير متاحة» صريحة
+    (V23.4 — render_method_unavailable: تنبيه + إعادة القائمة) — لا وعد
+    ⚡ كاذب ولا هبوطاً يدوياً.
 
     [V20-P2/D-2 — O-3 · مُحدَّث V21.3] **بطاقة مثبتة للرحلة**: أول عرض
     يخزّن قائمة الأكواد (tsa_codes) في FSM؛ كل إعادة عرض **داخل نفس
@@ -96,10 +97,15 @@ async def show_auto_intro(provider: str, method, callback: CallbackQuery,
             from services.deposit_readiness import syriatel_eligible_accounts
             entries = await syriatel_eligible_accounts()
             if not entries:
-                # سباق نادر: الكود/الرقم أُفرغ أثناء الرحلة → يدوي صريح (F-5)
-                from modules.wallet.handlers.wallet import render_manual_journey
-                return await render_manual_journey(
-                    callback, state, user, method, notice=True)
+                # [V23.4 — قرار المالك «لا خلط التلقائي باليدوي نهائياً»]:
+                # سباق نادر (الكود/الرقم أُفرغا أثناء الرحلة من اللوحة) →
+                # الطريقة غير متاحة (تنبيه + إعادة قائمة الطرق التي تخفيها)
+                # — لا وعد ⚡ كاذب ولا هبوطاً يدوياً (كان render_manual
+                # بإشعار — الحالة القديمة قبل V23.4).
+                from modules.wallet.handlers.wallet import (
+                    render_method_unavailable)
+                return await render_method_unavailable(
+                    callback, state, user)
             codes = [c for _g, c in entries]
             if not gsm:
                 gsm = str(entries[0][0])

@@ -6,10 +6,16 @@
 (بلا أي تغيير سلوك) — هذا الملف يعيد تصدير كل رمز منتقل فكل مستورد قائم
 يعمل بلا تعديل (استيراد main.py لا يُمس).
 
-**التوجيه (15-ج-2):** ``deposit_step2`` يوجّه حسب ``method.code`` (D3):
+**التوجيه (15-ج-2 → V23.4):** ``deposit_step2`` يوجّه حسب ``method.code`` (D3):
 كود tsa_sham/tsa_syriatel مع مزوّد مفعّل والقاطع مغلق → ``deposit_auto`` ·
-كود usdt مع الكريبتو مفعّلاً → ``deposit_crypto`` · وإلا → المسار اليدوي
-القائم كما هو **حرفياً** (بلا كود = يدوي — R13).
+كود usdt مع شبكات نشطة → ``deposit_crypto`` · كود **غير جاهز** → غير
+متاحة للزبون (تنبيه + إعادة القائمة — قرار المالك 2026-12-11 «لا خلط
+التلقائي باليدوي نهائياً» — كانت تسقط مساراً يدوياً بلا أي تعليمات تحويل)
+· بلا كود → المسار اليدوي القائم كما هو **حرفياً** (R13).
+
+**[V23.4 — قائمة الطرق للزبون]:** ``_visible_methods_with_badges``+
+``_render_methods_screen`` — الطرق ذات الكود لا تظهر للزبون أصلاً إلا
+جاهزةً تلقائياً (نفس مقياس التوجيه) — بلا استثناء.
 
 **التوصيل:** راوترات المسارات الجديدة تُضمَّن هنا بالترتيب: deposit_auto →
 deposit_crypto → wallet_history → deposit_manual →
@@ -136,9 +142,75 @@ async def deposit_method_group_noop(callback: CallbackQuery):
     await callback.answer()
 
 
+async def _visible_methods_with_badges(methods: list):
+    """[V23.4 — قرار المالك 2026-12-11 «لا خلط التحويل التلقائي باليدوي
+    نهائياً»] الطرق التي يراها الزبون + شارات ⚡ بمقاس واحد مرآة للتوجيه
+    (deposit_step2) حرفياً:
+
+    * كود شام/سيريتيل → ظاهرة حصراً إن كانت رحلتها التلقائية جاهزة
+      (is_auto_journey_ready — نفس مقياس الشارة والتوجيه) · غير الجاهزة
+      **تُخفى كلياً** (كانت تظهر بلا شارة ثم تسقط رحلة يدوية بلا تعليمات
+      — بلاغ المالك «يحوّل لطريقة يدوية بدون تعليمات»).
+    * كود usdt → ظاهرة حصراً مع شبكات TXID نشطة لدى المزوّد النشط
+      (نفس شرط التوجيه) · وإلا مخفية.
+    * بلا كود → يدوية صرفة، تظهر كما كانت.
+    """
+    auto_ready_ids: set = set()
+    visible: list = []
+    for m in methods:
+        code = getattr(m, "code", None)
+        provider = PAYMENT_PROVIDER_CODES.get(code) if code else None
+        if provider in ("tsa_sham", "tsa_syriatel"):
+            if await deposit_auto_service.is_auto_journey_ready(provider):
+                auto_ready_ids.add(m.id)
+                visible.append(m)
+            continue
+        if code == "usdt":
+            networks = await _deposit_crypto._active_networks()
+            if networks:
+                visible.append(m)
+            continue
+        visible.append(m)
+    return visible, auto_ready_ids
+
+
+async def _render_methods_screen(callback: CallbackQuery, state: FSMContext,
+                                 user: User) -> bool:
+    """[V23.4] جسم قائمة الطرق المشترك (deposit_step1 + غير المتاحة):
+    جلب الطرق الفعالة → التصفية الجاهزية (لا خلط) → الشاشة. يعيد False عند
+    فراغ القائمة بعد التصفية (المستدعي يجيب تنبيه no_methods — إجابة
+    كولباك واحدة لكل ضغطة حصراً)."""
+    lang = get_user_language(user)
+    methods = await payment_service.get_all_payment_methods(only_active=True)
+    visible, auto_ready_ids = await _visible_methods_with_badges(methods)
+    if not visible:
+        return False
+    keyboard = get_deposit_methods_keyboard(visible, lang,
+                                            auto_ready_ids=auto_ready_ids)
+    text = deposit_methods_screen_text(visible, auto_ready_ids, lang)
+    await callback.message.edit_text(
+        text,
+        reply_markup=keyboard, parse_mode="HTML")
+    await state.set_state(DepositState.waiting_for_method)
+    return True
+
+
+async def render_method_unavailable(callback: CallbackQuery,
+                                    state: FSMContext, user: User) -> None:
+    """[V23.4 — قرار المالك: لا خلط تلقائي/يدوي نهائياً] طريقة ذات كود
+    غير جاهزة: تنبيه صريح «غير متاحة مؤقتاً» ثم إعادة قائمة الطرق — التي
+    تُخفيها تلقائياً الآن. لا مسار يدوي بعد اليوم لطريقة تلقائية معطّلة
+    (كان يُطلب المبلغ والإيصال بلا أي وجهة تحويل — رحلة معطوبة)."""
+    lang = get_user_language(user)
+    await callback.answer(get_text("wallet_method_unavailable", lang),
+                          show_alert=True)
+    await _render_methods_screen(callback, state, user)
+
+
 @router.callback_query(WalletCallback.filter(F.action == "deposit"))
 async def deposit_step1(callback: CallbackQuery, state: FSMContext, user: User):
-    """المرحلة الأولى: عرض طرق الدفع المتاحة"""
+    """المرحلة الأولى: عرض طرق الدفع **المتاحة فعلاً** — [V23.4] الطرق
+    التلقائية غير الجاهزة لا تُعرض أصلاً (لا خلط)."""
     lang = get_user_language(user)
     try:
         # [V19/PHASE_3/D-6] تغيير الطريقة = إنهاء الرحلة السابقة: فتح قائمة
@@ -149,31 +221,12 @@ async def deposit_step1(callback: CallbackQuery, state: FSMContext, user: User):
             return await callback.answer(get_text('wallet_emergency_stop', lang), show_alert=True)
 
         # [BUG-H04 FIX] only_active=True لإخفاء طرق الدفع المعطّلة عن المستخدمين
-        methods = await payment_service.get_all_payment_methods(only_active=True)
-        if not methods:
+        # [V23.4] التصفية داخل _render_methods_screen — لا طريقة تلقائية
+        # غير جاهزة تصل الزبون (قرار «لا خلط» — كانت تظهر بلا شارة وتسقط
+        # رحلة يدوية بلا تعليمات).
+        if not await _render_methods_screen(callback, state, user):
             await callback.answer(get_text('wallet_no_methods', lang), show_alert=True)
             return
-
-        # [V7-PANEL-DRIVEN-CONFIG] شارة ⚡ = جهوزية حقيقية فقط (نفس مقياس
-        # التوجيه) — قبله كانت تُعرض لمجرد وجود code بينما الرحلة تقع يدوية.
-        auto_ready_ids = set()
-        for m in methods:
-            code = getattr(m, "code", None)
-            provider = PAYMENT_PROVIDER_CODES.get(code) if code else None
-            if provider and await deposit_auto_service.is_auto_journey_ready(provider):
-                auto_ready_ids.add(m.id)
-
-        keyboard = get_deposit_methods_keyboard(methods, lang,
-                                                auto_ready_ids=auto_ready_ids)
-        # [V20-P1/O-4/D-4] ترويستا المجموعتين نصاً في الرسالة نفسها (لا
-        # أزرار noop كاملة العرض — بلاغ الميدان C1) + الدليل المطابق:
-        # الشارة ⚡ على زر الطريقة الجاهزة حقيقةً لا في الترويسة (C2 —
-        # الدليل القائم كان يصف شارات على مستوى الزر لم تعد موجودة).
-        text = deposit_methods_screen_text(methods, auto_ready_ids, lang)
-        await callback.message.edit_text(
-            text,
-            reply_markup=keyboard, parse_mode="HTML")
-        await state.set_state(DepositState.waiting_for_method)
         await callback.answer()
     except Exception as e:
         logger.error("Error in deposit_step1: " + str(e))
@@ -182,14 +235,15 @@ async def deposit_step1(callback: CallbackQuery, state: FSMContext, user: User):
 
 @router.callback_query(DepositMethodCallback.filter(), DepositState.waiting_for_method)
 async def deposit_step2(callback: CallbackQuery, callback_data: DepositMethodCallback, state: FSMContext, user: User):
-    """المرحلة الثانية: التوجيه حسب method.code (D3 — 15-ج-2 + V8)
+    """المرحلة الثانية: التوجيه حسب method.code (D3 — 15-ج-2 + V8 + V23.4)
 
-    كود tsa_sham/tsa_syriatel مع مزوّد مفعّل **والقاطع مغلق** → المسار
-    التلقائي (deposit_auto.show_auto_intro) · كود usdt مع الكريبتو مفعّلاً →
-    deposit_crypto.show_crypto_networks · وإلا (بلا كود أو معطّل أو القاطع
-    مفتوح F-5) → المسار اليدوي القائم **كما هو حرفياً** — [V8] مع إشعار
-    صريح «الشحن التلقائي غير متاح حالياً» للطرق ذات الكود (يفك الاختلاط:
-    شارة بلا رحلة تلقائية = وعد كاذب).
+    كود tsa_sham/tsa_syriatel مع رحلة جاهزة → المسار التلقائي
+    (deposit_auto.show_auto_intro) · كود usdt مع شبكات نشطة →
+    deposit_crypto.show_crypto_networks · كود **غير جاهز** → غير متاحة
+    (render_method_unavailable — تنبيه + إعادة القائمة التي تخفيها: قرار
+    المالك 2026-12-11 «لا خلط التلقائي باليدوي نهائياً» — كانت تسقط
+    المسار اليدوي بلا تعليمات تحويل) · بلا كود → المسار اليدوي القائم
+    **كما هو حرفياً**.
     """
     lang = get_user_language(user)
     try:
@@ -222,23 +276,23 @@ async def deposit_step2(callback: CallbackQuery, callback_data: DepositMethodCal
             if await _das.is_auto_journey_ready(provider):
                 return await _deposit_auto.show_auto_intro(
                     provider, method, callback, state, user)
-            # F-5: القاطع مفتوح أو المزوّد معطّل أو وجهة الاستقبال فارغة →
-            # يدوي مباشرة (المسار القائم) — V8: مع إشعار صريح
-            return await render_manual_journey(
-                callback, state, user, method, notice=True)
+            # F-5 → V23.4 [قرار المالك 2026-12-11 «لا خلط التلقائي
+            # باليدوي نهائياً»]: غير الجاهزة → **غير متاحة** للزبون (تنبيه
+            # + إعادة القائمة التي تخفيها) — لا هبوطاً يدوياً بعد اليوم
+            # (كان يُطلب المبلغ والإيصال بلا وجهة تحويل — رحلة معطوبة).
+            return await render_method_unavailable(callback, state, user)
         elif code == "usdt":
             # [V18/PHASE_4/D-10/D-22] رحلة USDT-TXID الجديدة — تقودها
             # **قدرة المزوّد النشط** حصراً (لا usdt→tsa_crypto ثابتاً بعد
-            # اليوم): TSA قدرة فارغة → يدوي بإشعار (نفس سلوك V16 حين كان
-            # الكريبتو معطلاً) · تفعيل مزوّد يملك الشبكات → الرحلة تعمل
-            # بلا أي سطر كود جديد هنا.
+            # اليوم): TSA قدرة فارغة → **غير متاحة** (V23.4 — نفس قرار
+            # عدم الخلط: لا هبوطاً يدوياً) · تفعيل مزوّد يملك الشبكات →
+            # الرحلة تعمل بلا أي سطر كود جديد هنا.
             from modules.wallet.handlers import deposit_crypto as _dc_mod
             networks = await _dc_mod._active_networks()
             if networks:
                 return await _deposit_crypto.show_crypto_networks(
                     method, callback, state, user)
-            return await render_manual_journey(
-                callback, state, user, method, notice=True)
+            return await render_method_unavailable(callback, state, user)
 
         # ── المسار اليدوي القائم — كما هو حرفياً ──
         return await render_manual_journey(callback, state, user, method)
@@ -248,23 +302,21 @@ async def deposit_step2(callback: CallbackQuery, callback_data: DepositMethodCal
 
 
 async def render_manual_journey(callback: CallbackQuery, state: FSMContext,
-                                 user: User, method, notice: bool = False) -> None:
-    """[V8-JOURNEY-FIX] شاشة بدء المسار اليدوي (مخرَج مشترك):
+                                 user: User, method) -> None:
+    """[V8-JOURNEY-FIX → V23.4] شاشة بدء المسار اليدوي (مخرَج مشترك) —
 
-    * ``notice=True`` للطرق ذات الكود غير الجاهزة (F-5: سيريتيل بلا كود عرض /
-      القاطع مفتوح / الكريبتو بلا webhook) — إشعار «الشحن التلقائي غير متاح
-      حالياً» يفك الاختلاط بين اليدوي/التلقائي (بلاغ المالك: «تسلس/تداخل
-      الرحلات») · الطرق بلا كود أبداً (حوالة يدوية) بلا إشعار.
-    * يُستدعى أيضاً من deposit_auto.show_auto_intro عند فراغ كود سيريتيل
-      لحظة العرض (سباق نادر مع لوحة الأدمن)."""
+    **للطرق اليدوية الصرفة (بلا كود) حصراً** بعد اليوم: قرار المالك
+    2026-12-11 «لا خلط التحويل التلقائي باليدوي نهائياً» — الطريقة ذات
+    الكود إما جاهزة (⚡ تعمل فعلاً) أو لا تظهر للزبون أصلاً (والعالقة
+    من رسالة قديمة تجيبها render_method_unavailable بتنبيه + إعادة
+    القائمة). المعامل notice ومفتاحه تقاعدا بإسناد هذا القرار (صفر
+    مستدعين يمرّرانه بعد الآن — حرّاس V23.4 توثّق التقاعد)."""
     lang = get_user_language(user)
     description = getattr(method, "description_en" if lang == 'en'
                           else "description_ar", None) or ""
     description_text = f"\n\n{get_text('wallet_method_details_label', lang)}\n{escape(description)}" if description else ""
 
     text = get_text('wallet_enter_amount', lang) + description_text
-    if notice:
-        text = get_text('wallet_manual_notice', lang) + "\n\n" + text
 
     cancel_builder = InlineKeyboardBuilder()
     # [V21.2/FIX-NAV — بلاغ الميدان: «عند اختيار طريقة دفع يدوية لا يوجد

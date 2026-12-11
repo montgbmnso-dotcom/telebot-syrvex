@@ -38,6 +38,9 @@ from utils.translations import get_text
 from modules.admin.handlers.admin_pay_common import (  # [V22-CAP-SPLIT] ورقة
     # بلا دورة استيراد — كان الاستيراد من admin_pay_setup يفجّر دورة عند
     # استيراد هذه الوحدة مباشرة (راجع docstring admin_pay_common).
+    # [V23.4-SPLIT] classify_gsm/enforce_account_live انتقلا مع مسار
+    # التحرير إلى admin_pay_accounts_edit — الشقيق يعيد استيراد مشتركاته
+    # من هنا (عقد المصدر الواحد للمشتركات).
     _SYR_GSM_RE,
     _TSA_CODE_RE,
     TsaSetupState,
@@ -321,145 +324,6 @@ async def tsa_accounts_cap_save(message: Message, state: FSMContext, user):
     await message.answer(text, reply_markup=markup, parse_mode="HTML")
 
 
-# ── ✏️ تحرير كود/سقف حساب قائم (الرئيسي: استبدال كامل اختياري) ─────────────
-
-@router.callback_query(TsaAdminCallback.filter(F.action == "acc_edit"))
-async def tsa_accounts_edit_prompt(callback: CallbackQuery,
-                                   callback_data: TsaAdminCallback,
-                                   user, state: FSMContext):
-    """[V22-CAP → V23-HUB] تحرير حساب بالفهرس (0 = الرئيسي): «كود» أو
-    «كود • سقف» — وللرئيسي حصراً «رقم • كود • سقف؟» يستبدل الحساب كاملاً."""
-    lang = _lang_of(user)
-    if not await _is_manage_store(user):
-        return await callback.answer(get_text("err_no_permission", lang),
-                                     show_alert=True)
-    try:
-        idx = int(str(callback_data.value or "0"))
-    except (TypeError, ValueError):
-        idx = 0
-    await state.update_data(acc_edit_idx=idx)
-    await state.set_state(TsaSetupState.waiting_acc_edit)
-    kb = InlineKeyboardBuilder()
-    kb.row(InlineKeyboardButton(
-        text=get_text("btn_cancel", lang),
-        callback_data=TsaAdminCallback(action="accounts").pack()))
-    current = ""
-    if idx == 0:
-        current = await settings_service.get_tsa_syriatel_cash_code()
-    else:
-        accounts = await settings_service.get_tsa_syriatel_accounts()
-        if 1 <= idx <= len(accounts):
-            current = str(accounts[idx - 1].get("code") or "")
-    prompt = get_text("tsaadm_acc_edit_prompt", lang)
-    if idx == 0:
-        prompt += "\n" + get_text("tsaadm_acc_edit_primary_hint", lang)
-    if current:
-        prompt += "\n" + get_text("tsaadm_setup_current", lang,
-                                   current=esc(current))
-    await callback.message.edit_text(
-        prompt, reply_markup=kb.as_markup(), parse_mode="HTML")
-    await callback.answer()
-
-
-@router.message(TsaSetupState.waiting_acc_edit)
-async def tsa_accounts_edit_save(message: Message, state: FSMContext, user):
-    """حفظ التحرير: «كود» أو «كود • سقف» · الرئيسي يقبل أيضاً استبدالاً
-    كاملاً «رقم • كود • سقف؟» (رقم يطابق صيغة 09XXXXXXXX → استبدال)."""
-    lang = _lang_of(user)
-    if not await _is_manage_store(user):
-        await state.clear()
-        await message.answer(get_text("err_no_permission", lang))
-        return
-    data = await state.get_data()
-    try:
-        idx = int(data.get("acc_edit_idx") or 0)
-    except (TypeError, ValueError):
-        idx = 0
-    raw = (message.text or "").strip()
-    parts = _split_combined(raw)
-
-    # [V23-HUB] استبدال الرئيسي كاملاً: «رقم • كود • سقف؟»
-    if (idx == 0 and len(parts) in (2, 3)
-            and _ACC_GSM_RE.match(parts[0])
-            and _ACC_CODE_RE.match(parts[1])):
-        cap = None
-        if len(parts) == 3:
-            cap = _parse_cap(parts[2])
-            if cap < 0:
-                await message.answer(get_text("tsaadm_acc_cap_invalid",
-                                               lang))
-                return
-        await _save_account_pair(message, state, user, lang,
-                                 parts[0], parts[1], cap,
-                                 force_primary=True)
-        return
-
-    code_part, cap = raw, None
-    if len(parts) == 2:
-        parsed_cap = _parse_cap(parts[1])
-        if parsed_cap >= 0:
-            code_part, cap = parts[0], parsed_cap
-    if not _ACC_CODE_RE.match(code_part):
-        await message.answer(get_text("tsaadm_setup_invalid_code", lang))
-        return
-    await state.clear()
-    from database.manager import db_manager
-    if idx == 0:
-        saved = await settings_service.set_setting(
-            "tsa_syriatel_cash_code", code_part,
-            admin_id=user.telegram_id)
-        if not saved:
-            # [V22.1-HOTFIX] فشل الكتابة → فشل صريح لا نجاح كاذب.
-            logger.error("V22.1: فشل حفظ كود الرئيسي المعدّل (DB)")
-            await message.answer(
-                get_text("tsaadm_accounts_save_failed", lang))
-            return
-        # إعادة الكتابة بقيمة فارغة = العودة لسقف المتجر الافتراضي
-        saved_cap = await settings_service.set_setting(
-            "tsa_syriatel_primary_cap",
-            str(cap) if cap is not None else "",
-            admin_id=user.telegram_id)
-        if not saved_cap:
-            logger.error("V22.1: فشل حفظ سقف الرئيسي المعدّل (DB)")
-            await message.answer(
-                get_text("tsaadm_accounts_save_failed", lang))
-            return
-        await db_manager.add_audit_log(
-            admin_id=user.telegram_id, action="TSA_SETTINGS_UPDATED",
-            target_type="TSA", target_id="tsa_syriatel_cash_code",
-            details=f"تحرير كود الرئيسي = [REDACTED]"
-                    f"{' · سقف خاص ' + str(cap) + ' ل.س' if cap is not None else ''}")
-    else:
-        accounts = await settings_service.get_tsa_syriatel_accounts()
-        if not (1 <= idx <= len(accounts)):
-            await message.answer(get_text("err_generic_short", lang))
-            return
-        acc = accounts[idx - 1]
-        acc["code"] = code_part
-        if cap is None:
-            acc.pop("cap", None)
-        else:
-            acc["cap"] = int(cap)
-        saved = await settings_service.set_tsa_syriatel_accounts(
-            accounts, admin_id=user.telegram_id)
-        if not saved:
-            # [V22.1-HOTFIX] فشل الكتابة → فشل صريح لا نجاح كاذب.
-            logger.error("V22.1: فشل حفظ تحرير حساب إضافي (DB)")
-            await message.answer(
-                get_text("tsaadm_accounts_save_failed", lang))
-            return
-        await db_manager.add_audit_log(
-            admin_id=user.telegram_id, action="TSA_SETTINGS_UPDATED",
-            target_type="TSA", target_id="tsa_syriatel_accounts",
-            details=f"تحرير حساب #{idx} gsm={acc.get('gsm')} "
-                    f"code=[REDACTED]{'' if cap is None else f' · cap={cap}'}")
-    await message.answer(
-        get_text("tsaadm_acc_edit_saved", lang, code=esc(code_part)),
-        parse_mode="HTML")
-    text, markup = await _ops_screen_payload(lang)
-    await message.answer(text, reply_markup=markup, parse_mode="HTML")
-
-
 # ── 🗑 حذف حساب إضافي (V8 — كما هو) ───────────────────────────────────────
 
 @router.callback_query(TsaAdminCallback.filter(F.action == "acc_del"))
@@ -498,6 +362,15 @@ async def tsa_accounts_del(callback: CallbackQuery,
     await callback.message.edit_text(
         text, reply_markup=markup, parse_mode="HTML")
 
+
+# [V23.4-SPLIT] مسار التحرير في موديول شقيق (حد الـ500 بعد حرّاس التحقق
+# الحي) — الرمزان يُعاد تصديرهما هنا (ADR-0003: كل مستورد قائم يعمل).
+from modules.admin.handlers.admin_pay_accounts_edit import (  # noqa: E402,F401
+    tsa_accounts_edit_prompt,
+    tsa_accounts_edit_save,
+)
+from modules.admin.handlers import admin_pay_accounts_edit  # noqa: E402,F401
+router.include_router(admin_pay_accounts_edit.router)
 
 # [V23-HUB] أزرار الإضافة (acc_add + FSM الإدخال الموحّد) — الموديول الشقيق
 # يوصل راوتره هنا (نفس عرف توصيل admin_pay_setup للأبناء).
