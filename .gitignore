@@ -1,0 +1,35 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Runtime and local data
+*.log
+*.pid
+*.sock
+*.dump
+*.sql.gz
+*.backup
+*.sqlite
+*.sqlite3
+pgdata/
+redis-data/
+backups/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
