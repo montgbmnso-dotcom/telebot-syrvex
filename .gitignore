@@ -1,35 +1,45 @@
-# Secrets and local configuration
+# .gitignore — استُرجع من قواعده الموثقة في STATE.md (V3-P1)
+# قواعد حظر الأسرار وملفات البيئة والنُسخ:
+
+# أسرار وبيئة
 .env
 .env.*
 !.env.example
-!.env.*.example
-*.pem
-*.key
-secrets/
+ops.env
+env.customer
+*.gpg
 
-# Python
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.venv/
-venv/
-
-# Runtime and local data
-*.log
-*.pid
-*.sock
-*.dump
-*.sql.gz
-*.backup
-*.sqlite
-*.sqlite3
-pgdata/
-redis-data/
+# بيانات ونسخ احتياطية
+*.db
+*.rdb
 backups/
 
-# Editors and OS
-.DS_Store
-.vscode/
+# تعدد المستأجرين والأسطول
+fleet.yml
+tenants/
+
+# أدوات الوكيل والبيئة المحلية (تسريب بيئة — لا علاقة له بالمشروع)
+skills/
+node_modules/
+
+# كاش وأدوات
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# محررات
+*.swp
+*.swo
 .idea/
+.vscode/
+
+# Local Python environments and SQLite artifacts
+.venv/
+venv/
+*.sqlite
+*.sqlite3

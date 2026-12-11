@@ -1422,6 +1422,7 @@
   "tsaadm_bal_err_auth": "Invalid API key (401) — re-save it via 🔑 TSA keys",
   "tsaadm_bal_err_forbidden": "Account suspended or subscription expired (403) — check tsa-api.com",
   "tsaadm_bal_err_net": "Gateway unreachable from this server (network/timeout): {detail}",
+  "tsaadm_bal_err_rejected": "Request rejected by the provider (check the tsa-api.com dashboard): {detail}",
   "tsaadm_bal_err_rate": "Balance read rate limit exceeded (429) — retry after {seconds}s",
   "tsaadm_bal_err_unknown": "Unspecified reason — try 🩺 connection check",
   "tsaadm_bal_err_upstream": "Provider temporarily down (502/503) — Sham Cash / Syriatel itself",

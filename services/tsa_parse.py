@@ -60,6 +60,45 @@ class TsaTx:
     dt: Optional[datetime] = None
 
 
+def flatten_accounts_rows(body: dict) -> list[dict]:
+    """[V23.5-LIVE-ACCOUNTS] صفوف الحسابات من رد ``accounts`` الحي.
+
+    الشكل الحي (عقد الشقيقة API SYRIA §3.2 + السلوك الميداني 2026-12-11):
+    ``data`` **قاموس مفاتيحه أنواع المزودات** لا قائمة —
+    ``{"syriatel": [{gsm, cash_code, …}], "shamcash": [{account_address}],
+    "usdt-bep20": […]}`` — بينما كان القارئ يفترض قائمة مسطحة فيعيد قائمة
+    **فارغة دائماً** (جذر رفض كل إضافة حساب منذ V23.4: «غير مرتبط» لكل
+    رقم حتى المرتبط فعلاً). الشكل المسطح القديم يبقى مقبولاً توافقياً
+    (نمط V14-LIVE-ENVELOPE نفسه). المفاتيح المجهولة (mtn/tron/binance…)
+    تُسلم صفوفها كما هي — الفرز بحقول الصفوف في المستوى الأعلى."""
+    data = body.get("data")
+    if isinstance(data, dict):
+        rows: list[dict] = []
+        for value in data.values():
+            if isinstance(value, list):
+                rows.extend(x for x in value if isinstance(x, dict))
+        return rows
+    if isinstance(data, list):
+        return [x for x in data if isinstance(x, dict)]
+    return []
+
+
+def ensure_success_envelope(body: dict) -> dict:
+    """[V23.5-BAL-ENVELOPE] ``success:false`` مع HTTP 200 = فشل أعمال
+    معلوم لا «رصيد صفر» (مرآة قرار F-O5/V18.1-F1-3 الذي أصلح الشحن —
+    الرصيد لم يُفحص قط فكان فشل المزوّد يُعرض «0.0 ل.س» صامتاً).
+    يرفع ``TsaPermanentError`` بنص خطأ المزوّد الحرفي (``error`` ثم
+    ``message``) — success:true أو **الغائب**: الجسم كما هو (توافق
+    الأشكال المسطحة القديمة — الفيك والاختبارات القائمة)."""
+    if str(body.get("success", "true")).lower() == "false":
+        from services.tsa_errors import TsaPermanentError
+        text = str(body.get("error") or body.get("message") or "")[:200]
+        raise TsaPermanentError(
+            f"TSA 200/success:false — {text or 'بلا نص خطأ'}",
+            status_code=200, raw=body)
+    return body
+
+
 def envelope_data(body: dict) -> dict:
     """[V14-LIVE-ENVELOPE] الوثائق الحية (tsa-api.com/api/docs): كل الردود
     ``{success, data: {...}}`` — كل منطق القراءة يبدأ من ``data`` ويسقط

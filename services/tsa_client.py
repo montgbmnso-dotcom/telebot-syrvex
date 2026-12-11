@@ -38,8 +38,10 @@ from utils.log_redaction import redact_sensitive
 # قائمين (tsa_transfers واختبارات قديمة) يستوردونها من tsa_client.
 from services.tsa_parse import (  # noqa: F401 — إعادة تصدير توافقي
     TsaTx,
+    ensure_success_envelope as _ensure_success_fn,
     envelope_data as _envelope_data_fn,
     extract_tx_envelope as _extract_tx_envelope_fn,
+    flatten_accounts_rows as _flatten_accounts_fn,
     tsa_tx_from_row as _tsa_tx_from_row_fn,
     to_decimal as _to_decimal,
     parse_ts as _parse_ts,
@@ -323,11 +325,13 @@ class TsaClient:
         return await self._send_local({"resource": "status"})
 
     async def list_accounts(self) -> list[dict[str, Any]]:
-        """الحسابات المرتبطة (عنوان شام؟ أي GSM سيريتيل؟ — يُعرض في اللوحة)."""
+        """الحسابات المرتبطة (عنوان شام؟ أي GSM سيريتيل؟ — يُعرض في اللوحة).
+        [V23.5-LIVE-ACCOUNTS] الرد الحي ``data`` قاموس مفاتيحه أنواع
+        المزودات — كان القارئ يتوقع قائمة مسطحة فيعيد قائمة فارغة دائماً
+        فتُرفض كل إضافة حساب «غير مرتبط». الآن الشكلان (flatten_accounts_rows)."""
         body = await self._send_local(
             {"resource": "accounts", "action": "list"})
-        items = body.get("data") if isinstance(body.get("data"), list) else []
-        return [x for x in items if isinstance(x, dict)]
+        return _flatten_accounts_fn(body)
 
     # ── ب-4: find_tx (الشرط الثلاثي D12) ──────────────────────────────────
 
@@ -412,7 +416,7 @@ class TsaClient:
             return await self._send_local(
                 {"resource": "shamcash", "action": "balance",
                  "account_address": self._sham_address})
-        body = await self._coalesced("sham_balance", _call)
+        body = _ensure_success_fn(await self._coalesced("sham_balance", _call))
         data = _envelope_data_fn(body)
         out: dict[str, Decimal] = {}
         rows = (data.get("balances")
@@ -455,7 +459,7 @@ class TsaClient:
                 {"resource": "syriatel", "action": "balance",
                  "gsm": dest_gsm})
         cache_key = f"syriatel_balance:{dest_gsm or ''}"
-        body = await self._coalesced(cache_key, _call)
+        body = _ensure_success_fn(await self._coalesced(cache_key, _call))
         data = body.get("data") if isinstance(body.get("data"), dict) else body
         value = _to_decimal(
             data.get("balance", 0) if isinstance(data, dict) else 0)

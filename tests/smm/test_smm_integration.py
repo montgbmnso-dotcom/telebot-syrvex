@@ -444,8 +444,11 @@ class TestSmmLocaleKeys:
         # tsaadm_setup_invalid_gsm_syr · wallet_method_unavailable)
         # − 1 (wallet_manual_notice — تقاعد مع قرار «لا خلط»: صفر مستدعين
         # يمرّرانه بعد اليوم) → 1618.
-        assert len(ar) == 1618 == len(en), \
-            f"parity must be 1618=1618 after V23.4 (got {len(ar)}={len(en)})"
+        # [V23.5 — الأشكال الحية 2026-12-11]: +1 (tsaadm_bal_err_rejected —
+        # صنف 400/الرد المرفوض بنص خطأ المزوّد بدل «شبكة/مهلة» المضلل)
+        # → 1619.
+        assert len(ar) == 1619 == len(en), \
+            f"parity must be 1619=1619 after V23.5 (got {len(ar)}={len(en)})"
 
     def test_literal_values_spot_check(self):
         """عينة القيم الحرفية الملزمة — [HOTFIX-3] سعر النتيجة صار سعر البيع

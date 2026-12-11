@@ -52,8 +52,8 @@ def _classify_balance_error(exc, lang: str) -> str:
     الموحدة (كل Provider* يرث نظيره Tsa* في شجرة payments.errors) فيعمل
     للمزوّدَين بلا كود خاص (ز-3)."""
     from services.tsa_errors import (
-        TsaAuthError, TsaForbiddenError, TsaRateLimitedError,
-        TsaUpstreamError,
+        TsaAuthError, TsaForbiddenError, TsaPermanentError,
+        TsaRateLimitedError, TsaUpstreamError,
     )
     if isinstance(exc, TsaAuthError):
         return get_text("tsaadm_bal_err_auth", lang)
@@ -64,6 +64,20 @@ def _classify_balance_error(exc, lang: str) -> str:
         return get_text("tsaadm_bal_err_rate", lang, seconds=seconds)
     if isinstance(exc, TsaUpstreamError):
         return get_text("tsaadm_bal_err_upstream", lang)
+    if isinstance(exc, TsaPermanentError):
+        # [V23.5] 400/405 أو رد 200+success:false — رفض دائم من المزوّد،
+        # ليس «شبكة/مهلة» (كان يصنف في الصنف الأخير فيُسمّى الخطأ باسم
+        # غير سببه الحقيوي — لقطة شاشة المشغّل 2026-12-11: «شبكة/مهلة»
+        # على خطأ TSA 400). نص خطأ المزوّد يُستخرج من raw (حقل error)
+        # حرفياً فلا يبتلع السبب الحقيقي في الاقتطاع.
+        raw = getattr(exc, "raw", None)
+        detail = ""
+        if isinstance(raw, dict):
+            detail = str(raw.get("error") or raw.get("message") or "")
+        if not detail:
+            detail = str(exc)[:100]
+        return get_text("tsaadm_bal_err_rejected", lang,
+                        detail=esc(detail[:100]))
     # عابر/شبكة/مهلة — نص الاستثناء القصير للفحص اليدوي
     # [V18.1/F4-1] esc إلزامي: نص الاستثناء الخام قد يحمل < أو & فيفجّر
     # رسائل HTML (Can't parse entities) — حادثة الحساب المحذوف.

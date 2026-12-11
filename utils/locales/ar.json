@@ -1422,6 +1422,7 @@
   "tsaadm_bal_err_auth": "مفتاح API غير صالح (401) — أعد حفظه من 🔑 مفاتيح TSA",
   "tsaadm_bal_err_forbidden": "الحساب موقوف أو الاشتراك منتهٍ (403) — راجع لوحة tsa-api.com",
   "tsaadm_bal_err_net": "تعذّر الوصول للبوابة من هذا الخادم (شبكة/مهلة): {detail}",
+  "tsaadm_bal_err_rejected": "رفض المزوّد للطلب (راجع لوحة tsa-api.com): {detail}",
   "tsaadm_bal_err_rate": "تجاوزت حد قراءة الرصيد (429) — أعد بعد {seconds} ثانية",
   "tsaadm_bal_err_unknown": "سبب غير محدد — جرّب 🩺 فحص الاتصال",
   "tsaadm_bal_err_upstream": "المزوّد نفسه معطّل مؤقتاً (502/503) — شام كاش أو سيريتيل عندهم",
